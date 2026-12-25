@@ -6,7 +6,12 @@ parameters:
         - 'tests/*'    
     tmpDir: var/cache/phpstan
     level: 5
-    treatPhpDocTypesAsCertain: false
     paths:
         - src
         - tests
+    ignoreErrors:
+        # Laravel 12 documents Request::route() as always returning a Route, but it is null until a route is matched.
+        -
+            identifier: instanceof.alwaysTrue
+            path: src/Hooks/Illuminate/Contracts/Http/Kernel.php
+            reportUnmatched: false
