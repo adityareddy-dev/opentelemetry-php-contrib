@@ -178,6 +178,7 @@ class OtelSdkExtensionTest extends TestCase
 
     /**
      * @throws Exception
+     * @psalm-suppress PossiblyInvalidArgument
      * @psalm-suppress PossiblyNullArrayAccess
      */
     public function testSpanLimits(): void
@@ -292,6 +293,7 @@ class OtelSdkExtensionTest extends TestCase
     }
 
     /**
+     * @psalm-suppress PossiblyInvalidArgument
      * @psalm-suppress PossiblyInvalidCast
      * @psalm-suppress RedundantCondition
      * @psalm-suppress InvalidArrayOffset

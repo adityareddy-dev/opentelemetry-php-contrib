@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenTelemetry\Tests\Contrib\Symfony\Integration\OtelSdkBundle;
 
 use Exception;
+use Nyholm\Psr7\Response;
 use OpenTelemetry\API;
 use OpenTelemetry\Contrib;
 use OpenTelemetry\Contrib\Symfony\OtelSdkBundle\DependencyInjection\OtelSdkExtension;
@@ -19,7 +20,6 @@ use Prophecy\PhpUnit\ProphecyTrait;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\RequestInterface;
-use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Http\Message\StreamInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -172,29 +172,21 @@ class OtelSdkBundleTest extends TestCase
 
     private function buildExporterDouble(): array
     {
-        $response = $this->prophesize(ResponseInterface::class);
-        $response->getStatusCode()->willReturn(200);
-
         $client = $this->prophesize(ClientInterface::class);
         $stream = $this->prophesize(StreamInterface::class);
         $request = $this->prophesize(RequestInterface::class);
-        $response = $this->prophesize(ResponseInterface::class);
 
         $request->withBody(Argument::cetera())->willReturn($request);
         $request->withHeader(Argument::cetera())->willReturn($request);
-        $client->sendRequest($request)->willReturn($response);
+        $request->getHeaderLine('Accept-Encoding')->willReturn('');
+        // send without retries
+        $client->sendRequest($request)->willReturn(new Response(200, [], '{}'));
 
         $requestFactory = $this->prophesize(RequestFactoryInterface::class);
         $requestFactory->createRequest(Argument::cetera())->willReturn($request);
 
         $streamFactory = $this->prophesize(StreamFactoryInterface::class);
         $streamFactory->createStream(Argument::cetera())->willReturn($stream);
-
-        // send without retries
-        $response->getStatusCode()->willReturn(200);
-        $response->getBody()->willReturn($stream);
-        $response->getHeaderLine('Content-Encoding')->willReturn('');
-        $stream->__toString()->willReturn('{}');
 
         $transport = new PsrTransport(
             $client->reveal(),

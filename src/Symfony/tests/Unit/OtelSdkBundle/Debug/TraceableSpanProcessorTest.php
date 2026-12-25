@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Symfony\Test\Unit\OtelSdkBundle\Debug;
 
+use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Contrib\Symfony\OtelSdkBundle\DataCollector\OtelDataCollector;
 use OpenTelemetry\Contrib\Symfony\OtelSdkBundle\Debug\TraceableSpanProcessor;
-use OpenTelemetry\SDK\Common\Time\ClockInterface;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use OpenTelemetry\SDK\Trace\ReadWriteSpanInterface;
+use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 use OpenTelemetry\SDK\Trace\SpanProcessor\BatchSpanProcessor;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
@@ -93,10 +94,10 @@ class TraceableSpanProcessorTest extends TestCase
         $this->assertFalse((new TraceableSpanProcessor($spanProcessor, $dataCollector))->shutdown());
     }
 
-    public function spanProcessorWithExporterDataProvider(): iterable
+    public static function spanProcessorWithExporterDataProvider(): iterable
     {
-        $spanExporter = $this->createMock(SpanExporterInterface::class);
+        $spanExporter = new InMemoryExporter();
         yield 'simple span processor with Span Exporter' => [new SimpleSpanProcessor($spanExporter), $spanExporter];
-        yield 'batch span processor with Span Exporter' => [new BatchSpanProcessor($spanExporter, $this->createMock(ClockInterface::class)), $spanExporter];
+        yield 'batch span processor with Span Exporter' => [new BatchSpanProcessor($spanExporter, Clock::getDefault()), $spanExporter];
     }
 }

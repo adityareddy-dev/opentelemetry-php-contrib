@@ -135,6 +135,8 @@ class YiiInstrumentation
 
                 // Get the HTTP method from the request
                 // (Controller::$request exists since Yii 2.0.36, so ask for it with hasProperty())
+                // Yii 2.0.56 documents it as both property-read and property-write, and Phan keeps only the second.
+                /** @phan-suppress-next-line PhanAccessWriteOnlyMagicProperty */
                 $request = $controller->hasProperty('request') ? $controller->request : null;
                 $method = $request instanceof Request ? $request->getMethod() : null;
 

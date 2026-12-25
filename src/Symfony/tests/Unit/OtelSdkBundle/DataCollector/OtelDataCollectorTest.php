@@ -7,7 +7,7 @@ namespace OpenTelemetry\Contrib\Symfony\Test\Unit\OtelSdkBundle\DataCollector;
 use OpenTelemetry\Contrib\Otlp\SpanExporter;
 use OpenTelemetry\Contrib\Symfony\OtelSdkBundle\DataCollector\OtelDataCollector;
 use OpenTelemetry\Contrib\Zipkin\Exporter as ZipkinExporter;
-use OpenTelemetry\SDK\Common\Export\TransportInterface;
+use OpenTelemetry\SDK\Common\Export\Stream\StreamTransportFactory;
 use OpenTelemetry\SDK\Common\Instrumentation\InstrumentationScopeInterface;
 use OpenTelemetry\SDK\Resource\ResourceInfoFactory;
 use OpenTelemetry\SDK\Trace\RandomIdGenerator;
@@ -19,13 +19,10 @@ use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\SDK\Trace\TracerSharedState;
 use PHPUnit\Framework\TestCase;
-use Prophecy\PhpUnit\ProphecyTrait;
 use Symfony\Component\VarDumper\Cloner\Data;
 
 class OtelDataCollectorTest extends TestCase
 {
-    use ProphecyTrait;
-
     public function testReset(): void
     {
         $dataCollector = new OtelDataCollector();
@@ -117,11 +114,9 @@ class OtelDataCollectorTest extends TestCase
     /**
      * @psalm-suppress ArgumentTypeCoercion
      */
-    public function exporterDataProvider(): iterable
+    public static function exporterDataProvider(): iterable
     {
-        $transportProphecy = $this->prophesize(TransportInterface::class);
-        $transportProphecy->contentType()->willReturn('application/json');
-        $transport = $transportProphecy->reveal();
+        $transport = (new StreamTransportFactory())->create('php://memory', 'application/json');
 
         yield 'Zipkin exporter' => [
             new ZipkinExporter($transport),

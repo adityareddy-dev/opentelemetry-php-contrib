@@ -18,9 +18,11 @@ final class HeadersPropagator implements PropagationGetterInterface
      * @param Request $carrier
      *
      * @psalm-suppress LessSpecificImplementedReturnType
+     * @psalm-suppress MoreSpecificReturnType
      */
     public function keys($carrier): array
     {
+        /** @psalm-suppress LessSpecificReturnStatement */
         return $carrier->headers->keys();
     }
 

@@ -34,7 +34,7 @@ trait CakeHookTrait
     {
         /** @psalm-suppress RedundantPropertyInitializationCheck */
         if (!isset(self::$instance)) {
-            /** @phan-suppress-next-line PhanTypeInstantiateTraitStaticOrSelf,PhanTypeMismatchPropertyReal */
+            /** @phan-suppress-next-line PhanTypeInstantiateTraitStaticOrSelf,PhanTypeMismatchProperty,PhanTypeMismatchPropertyReal */
             self::$instance = new self($instrumentation);
             self::$instance->instrument();
         }
