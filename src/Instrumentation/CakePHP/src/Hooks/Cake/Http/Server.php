@@ -48,6 +48,7 @@ class Server implements CakeHook
                 $span = \OpenTelemetry\API\Trace\Span::fromContext($scope->context());
 
                 if ($route && $this->isRoot()) {
+                    $span->updateName(sprintf('%s %s', $request->getMethod(), $route));
                     $span->setAttribute(HttpAttributes::HTTP_ROUTE, $route);
                 }
                 if ($exception) {

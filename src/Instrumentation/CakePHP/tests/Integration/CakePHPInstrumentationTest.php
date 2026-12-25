@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\CakePHP\Integration;
 
+use Cake\Http\Server;
 use Cake\TestSuite\IntegrationTestTrait;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
@@ -41,7 +42,7 @@ class CakePHPInstrumentationTest extends TestCase
         /** @var ImmutableSpan $span */
         $serverSpan = $this->storage[1];
         $this->assertSame(StatusCode::STATUS_UNSET, $serverSpan->getStatus()->getCode());
-        $this->assertSame('GET', $serverSpan->getName());
+        $this->assertSame('GET /article', $serverSpan->getName());
         $this->assertSame(SpanKind::KIND_SERVER, $serverSpan->getKind());
         $this->assertGreaterThan(0, $serverSpan->getAttributes()->count());
         $attributes = $serverSpan->getAttributes()->toArray();
@@ -91,8 +92,43 @@ class CakePHPInstrumentationTest extends TestCase
 
         /** @var ImmutableSpan $span */
         $span = $this->storage[1];
+        $this->assertSame('GET /article/{id}', $span->getName());
         $attributes = $span->getAttributes()->toArray();
         $this->assertSame('/article/{id}', $attributes['http.route']);
+    }
+
+    /**
+     * The application skeleton calls Server::run() without a request, so the controller span is the server span.
+     */
+    public function test_route_when_the_server_is_run_without_a_request(): void
+    {
+        $globals = $_SERVER;
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/article/1234';
+
+        try {
+            (new Server(new App\src\Application(__DIR__ . '/App/config')))->run();
+        } finally {
+            $_SERVER = $globals;
+        }
+
+        $this->assertCount(2, $this->storage);
+        /** @var ImmutableSpan $span */
+        $span = $this->storage[0];
+        $this->assertSame(SpanKind::KIND_SERVER, $span->getKind());
+        $this->assertSame('GET /article/{id}', $span->getName());
+        $this->assertSame('/article/{id}', $span->getAttributes()->get('http.route'));
+    }
+
+    public function test_no_matching_route(): void
+    {
+        $this->get('/');
+
+        $this->assertCount(1, $this->storage);
+        /** @var ImmutableSpan $span */
+        $span = $this->storage[0];
+        $this->assertSame('GET', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('http.route'));
     }
 
     public function test_fallback_route(): void
@@ -101,6 +137,7 @@ class CakePHPInstrumentationTest extends TestCase
 
         /** @var ImmutableSpan $span */
         $span = $this->storage[1];
+        $this->assertSame('GET /{controller}/{action}/*', $span->getName());
         $attributes = $span->getAttributes()->toArray();
         $this->assertSame('/{controller}/{action}/*', $attributes['http.route']);
     }

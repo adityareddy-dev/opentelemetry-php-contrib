@@ -57,9 +57,11 @@ trait CakeHookTrait
         $root = $request
             ? $request->getAttribute(SpanInterface::class)
             : \OpenTelemetry\API\Trace\Span::getCurrent();
+        // Set by the routing middleware, so it is there for a controller but not yet for Server::run().
+        $route = $request?->getAttribute('params')['_matchedRoute'] ?? null;
         $builder = $this->instrumentation->tracer()->spanBuilder(
             $request !== null && !$root
-                ? $request->getMethod()
+                ? $request->getMethod() . ($route ? ' ' . $route : '')
                 : sprintf('%s::%s', $class, $function)
         )
             ->setSpanKind(SpanKind::KIND_SERVER)
@@ -78,6 +80,7 @@ trait CakeHookTrait
                 ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->getHeaderLine('Content-Length'))
                 ->setAttribute(UrlAttributes::URL_SCHEME, $request->getUri()->getScheme())
                 ->setAttribute(UrlAttributes::URL_PATH, $request->getUri()->getPath())
+                ->setAttribute(HttpAttributes::HTTP_ROUTE, $route)
                 ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->getHeaderLine('User-Agent'))
                 ->setAttribute(ServerAttributes::SERVER_ADDRESS, $request->getUri()->getHost())
                 ->setAttribute(ServerAttributes::SERVER_PORT, $request->getUri()->getPort())
