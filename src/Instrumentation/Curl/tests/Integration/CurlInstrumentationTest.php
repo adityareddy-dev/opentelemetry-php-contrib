@@ -17,6 +17,7 @@ use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
+use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use PHPUnit\Framework\TestCase;
 
 class CurlInstrumentationTest extends TestCase
@@ -253,5 +254,152 @@ class CurlInstrumentationTest extends TestCase
         $this->assertEquals(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertEqualsIgnoringCase('http', $span->getAttributes()->get(UrlAttributes::URL_SCHEME));
         $this->assertNotEmpty($span->getAttributes()->get('http.request.header.traceparent'));
+    }
+
+    public function test_curl_exec_sets_integer_response_body_size(): void
+    {
+        $rawResponse = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
+        $server = $this->startLoopbackServer($rawResponse);
+
+        try {
+            $ch = curl_init($server['url']);
+            $this->assertInstanceOf(CurlHandle::class, $ch);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+            $body = curl_exec($ch);
+        } finally {
+            fclose($server['stdout']);
+            fclose($server['stderr']);
+            proc_close($server['process']);
+        }
+
+        $this->assertSame('hello', $body);
+        $this->assertCount(1, $this->storage);
+        $span = $this->storage->offsetGet(0);
+        $this->assertSame(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+        $this->assertFalse($span->getAttributes()->has(HttpAttributes::HTTP_RESPONSE_HEADER . '.content_length'));
+        $this->assertFalse($span->getAttributes()->has(HttpAttributes::HTTP_RESPONSE_HEADER . '.content-length'));
+        $this->assertSame(5, $span->getAttributes()->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    public function test_curl_exec_sets_response_body_size_when_chunked(): void
+    {
+        $rawResponse = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        $server = $this->startLoopbackServer($rawResponse);
+
+        try {
+            $ch = curl_init($server['url']);
+            $this->assertInstanceOf(CurlHandle::class, $ch);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+            $body = curl_exec($ch);
+        } finally {
+            fclose($server['stdout']);
+            fclose($server['stderr']);
+            proc_close($server['process']);
+        }
+
+        $this->assertSame('hello', $body);
+        $this->assertCount(1, $this->storage);
+        $span = $this->storage->offsetGet(0);
+        $this->assertSame(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+        $this->assertFalse($span->getAttributes()->has(HttpAttributes::HTTP_RESPONSE_HEADER . '.content_length'));
+        $this->assertFalse($span->getAttributes()->has(HttpAttributes::HTTP_RESPONSE_HEADER . '.content-length'));
+        $this->assertSame(5, $span->getAttributes()->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    public function test_curl_exec_head_sets_zero_response_body_size(): void
+    {
+        $rawResponse = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n";
+        $server = $this->startLoopbackServer($rawResponse);
+
+        try {
+            $ch = curl_init($server['url']);
+            $this->assertInstanceOf(CurlHandle::class, $ch);
+            curl_setopt($ch, CURLOPT_NOBODY, true);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+            $body = curl_exec($ch);
+        } finally {
+            fclose($server['stdout']);
+            fclose($server['stderr']);
+            proc_close($server['process']);
+        }
+
+        $this->assertSame('', $body);
+        $this->assertCount(1, $this->storage);
+        $span = $this->storage->offsetGet(0);
+        $this->assertSame(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+        $this->assertFalse($span->getAttributes()->has(HttpAttributes::HTTP_RESPONSE_HEADER . '.content_length'));
+        $this->assertFalse($span->getAttributes()->has(HttpAttributes::HTTP_RESPONSE_HEADER . '.content-length'));
+        $this->assertSame(0, $span->getAttributes()->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    /**
+     * @return array{process: resource, stdout: resource, stderr: resource, url: string}
+     */
+    private function startLoopbackServer(string $rawResponse): array
+    {
+        $serverCode = <<<'PHP'
+$payload = stream_get_contents(STDIN);
+$server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+if ($server === false) {
+    fwrite(STDERR, $errstr);
+    exit(1);
+}
+$address = stream_socket_get_name($server, false);
+if ($address === false) {
+    fclose($server);
+    exit(1);
+}
+fwrite(STDOUT, $address . "\n");
+fflush(STDOUT);
+$conn = stream_socket_accept($server, 5);
+if ($conn !== false) {
+    stream_set_timeout($conn, 2);
+    $request = '';
+    while (!str_contains($request, "\r\n\r\n") && !feof($conn)) {
+        $chunk = fread($conn, 1024);
+        if ($chunk === false || $chunk === '') {
+            break;
+        }
+        $request .= $chunk;
+    }
+    if (is_string($payload)) {
+        fwrite($conn, $payload);
+    }
+    fclose($conn);
+}
+fclose($server);
+PHP;
+
+        $process = proc_open(
+            [PHP_BINARY, '-n', '-r', $serverCode],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes
+        );
+        $this->assertIsResource($process);
+
+        fwrite($pipes[0], $rawResponse);
+        fclose($pipes[0]);
+
+        stream_set_timeout($pipes[1], 5);
+        $address = fgets($pipes[1]);
+        if ($address === false || trim($address) === '') {
+            stream_set_timeout($pipes[2], 1);
+            $stderr = (string) stream_get_contents($pipes[2]);
+            proc_terminate($process);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($process);
+            $this->fail('Loopback server failed to start: ' . $stderr);
+        }
+
+        return [
+            'process' => $process,
+            'stdout' => $pipes[1],
+            'stderr' => $pipes[2],
+            'url' => 'http://' . trim($address) . '/',
+        ];
     }
 }
